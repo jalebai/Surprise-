@@ -1,0 +1,382 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <title>Birthday Cake 🎂</title>
+
+  <link rel="stylesheet" href="style.css" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    #mainTitle {
+      font-size: 32px;
+      font-family: 'Pixelify Sans', sans-serif;
+      margin-bottom: 8px;
+    }
+
+    #subTitle {
+      font-size: 18px;
+      font-family: 'Pixelify Sans', sans-serif;
+      color: #555;
+    }
+
+    #micButton {
+      margin-top: 18px;
+      padding: 12px 20px;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    #micStatus {
+      margin-top: 10px;
+      font-size: 14px;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+
+    <div id="birthdayText"></div>
+
+    <div class="cake-container">
+      <div class="cake" id="cake"></div>
+    </div>
+
+    <button id="micButton" type="button">
+      Enable Microphone 🎤
+    </button>
+
+    <p id="micStatus">
+      Click to enable your microphone, then blow!
+    </p>
+
+  </div>
+
+  <script>
+
+    // ===== URL PARAMETERS =====
+
+    const params = new URLSearchParams(window.location.search);
+
+    const name = params.get("name") || "Friend";
+
+    let candleCount = parseInt(params.get("candles")) || 4;
+
+    candleCount = Math.min(Math.max(candleCount, 1), 30);
+
+
+    // ===== BIRTHDAY TEXT =====
+
+    const birthdayText = document.getElementById("birthdayText");
+
+    birthdayText.innerHTML = `
+      <div id="mainTitle"></div>
+      <div id="subTitle">Make a wish and blow candles.</div>
+    `;
+
+    document.getElementById("mainTitle").textContent =
+      `Happy Birthday, ${name}!`;
+
+
+    // ===== CAKE =====
+
+    const cake = document.getElementById("cake");
+
+    const colors = [
+      "green-candle",
+      "purple-candle",
+      "blue-candle",
+      "yellow-candle"
+    ];
+
+    const CAKE_VISUAL_WIDTH = 35;
+
+
+    // ===== CREATE CANDLES =====
+
+    function createCandles(count) {
+
+      cake.innerHTML = "";
+
+      const CANDLE_VISUAL_WIDTH = 2;
+      const availableWidth = CAKE_VISUAL_WIDTH;
+      const candlesPerRow = 6;
+      const shiftAmount = 4;
+
+      for (let i = 0; i < count; i++) {
+
+        const candle = document.createElement("div");
+
+        candle.classList.add("candle");
+
+        const colorClass =
+          colors[Math.floor(Math.random() * colors.length)];
+
+        candle.classList.add(colorClass);
+
+        const row = Math.floor(i / candlesPerRow);
+        const col = i % candlesPerRow;
+
+        const totalCandlesInRow = Math.min(
+          candlesPerRow,
+          count - row * candlesPerRow
+        );
+
+        const rowSpacing =
+          availableWidth / (totalCandlesInRow + 1);
+
+        const leftBase =
+          rowSpacing * (col + 1) -
+          CANDLE_VISUAL_WIDTH / 2 + 5;
+
+        const rowShift = row % 2 === 0 ? 0 : shiftAmount;
+
+        candle.style.position = "absolute";
+
+        candle.style.top = `${10 + row * 3}px`;
+
+        candle.style.left =
+          `${leftBase - rowShift + 4}px`;
+
+        cake.appendChild(candle);
+      }
+    }
+
+    createCandles(candleCount);
+
+
+    // ===== MICROPHONE DETECTION =====
+
+    const micButton = document.getElementById("micButton");
+
+    const micStatus = document.getElementById("micStatus");
+
+    async function startMicDetection() {
+
+      try {
+
+        const stream =
+          await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false
+            }
+          });
+
+        const AudioContextClass =
+          window.AudioContext || window.webkitAudioContext;
+
+        const audioContext = new AudioContextClass();
+
+        await audioContext.resume();
+
+        const source =
+          audioContext.createMediaStreamSource(stream);
+
+        const analyser = audioContext.createAnalyser();
+
+        analyser.fftSize = 2048;
+
+        analyser.smoothingTimeConstant = 0.15;
+
+        source.connect(analyser);
+
+        const timeData =
+          new Float32Array(analyser.fftSize);
+
+        const frequencyData =
+          new Uint8Array(analyser.frequencyBinCount);
+
+        let frames = 0;
+
+        let blown = false;
+
+        micButton.disabled = true;
+
+        micButton.textContent = "Microphone ON 🎤";
+
+        micStatus.textContent =
+          "Listening... Blow towards your microphone!";
+
+
+        // ===== DETECT BLOW =====
+
+        function detectBlow() {
+
+          if (blown) return;
+
+          analyser.getFloatTimeDomainData(timeData);
+
+          analyser.getByteFrequencyData(frequencyData);
+
+
+          // Measure sound volume
+
+          let sum = 0;
+
+          for (let i = 0; i < timeData.length; i++) {
+
+            sum += timeData[i] * timeData[i];
+
+          }
+
+          const rms = Math.sqrt(
+            sum / timeData.length
+          );
+
+
+          // Measure high-frequency noise
+
+          const binWidth =
+            audioContext.sampleRate / analyser.fftSize;
+
+          const firstBin = Math.ceil(1000 / binWidth);
+
+          const lastBin = Math.min(
+            Math.floor(8000 / binWidth),
+            frequencyData.length - 1
+          );
+
+          let highSum = 0;
+
+          let count = 0;
+
+          for (let i = firstBin; i <= lastBin; i++) {
+
+            highSum += frequencyData[i];
+
+            count++;
+
+          }
+
+          const highAverage =
+            count ? highSum / count : 0;
+
+
+          // Blow detection thresholds
+
+          const detectedBlow =
+            rms > 0.025 && highAverage > 12;
+
+
+          if (detectedBlow) {
+
+            frames++;
+
+          } else {
+
+            frames = Math.max(0, frames - 1);
+
+          }
+
+
+          // Extinguish after consistent detection
+
+          if (frames >= 5) {
+
+            blown = true;
+
+            blowOutCandles();
+
+            micStatus.textContent = "Wish made! 🎉";
+
+            stream.getTracks().forEach(track => {
+              track.stop();
+            });
+
+            audioContext.close();
+
+            return;
+
+          }
+
+          requestAnimationFrame(detectBlow);
+
+        }
+
+        detectBlow();
+
+      } catch (error) {
+
+        console.error("Microphone error:", error);
+
+        micStatus.textContent =
+          "Microphone error: " + error.message;
+
+        micButton.disabled = false;
+
+      }
+
+    }
+
+
+    // Start microphone only after button click
+
+    micButton.addEventListener(
+      "click",
+      startMicDetection
+    );
+
+
+    // ===== BLOW OUT CANDLES =====
+
+    function blowOutCandles() {
+
+      const candles =
+        document.querySelectorAll(".candle");
+
+      candles.forEach((candle) => {
+
+        const delay = Math.random() * 1000;
+
+        setTimeout(() => {
+
+          colors.forEach((color) => {
+
+            if (candle.classList.contains(color)) {
+
+              candle.classList.add("blown");
+
+            }
+
+          });
+
+        }, delay);
+
+      });
+
+
+      // Update birthday message
+
+      setTimeout(() => {
+
+        const subTitle =
+          document.getElementById("subTitle");
+
+        subTitle.textContent =
+          "Yayy! Wishing you the happiest birthday ever from Dani, Livvy, Deja, Milo, Sophia, Reil, Vi, and Lily!! 🎉";
+
+      }, 1200);
+
+    }
+
+  </script>
+
+</body>
+</html>
